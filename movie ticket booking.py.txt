@@ -1,0 +1,702 @@
+import tkinter as tk
+from tkinter import messagebox, simpledialog
+from PIL import Image, ImageTk
+import random
+import sqlite3
+
+# Constants for seating arrangement
+ROWS, COLS = 10, 20
+
+# UI Colors
+COLORS = {
+    "main": "#2C3E50", "movie": "#34495E", "seat": "#1ABC9C",
+    "payment": "#E74C3C", "verify": "#F39C12", "history": "#8E44AD",
+    "fg": "#ECF0F1", "button": "#3498DB", "login": "#27AE60"
+}
+
+
+class Movie:
+    def __init__(self, title, duration, genre):
+        self.title = title
+        self.duration = duration
+        self.genre = genre
+
+
+class Showtime:
+    def __init__(self, movie, time, price):
+        self.movie = movie
+        self.time = time
+        self.price = price
+        self.seats = [[False] * COLS for _ in range(ROWS)]
+
+
+class BookingSystem:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Movie Booking System")
+        self.root.attributes("-fullscreen", True)  # Enable full screen
+
+        # Initialize database
+        self.initialize_database()
+
+        # Initialize user and history data
+        self.current_user = None
+
+        # Load background images
+        try:
+            self.bg_image = Image.open("background.jpg")  # Replace with your image path
+            self.bg_image = self.bg_image.resize((self.root.winfo_screenwidth(), self.root.winfo_screenheight()),
+                                                 Image.Resampling.LANCZOS)
+            self.bg_image = ImageTk.PhotoImage(self.bg_image)
+        except FileNotFoundError:
+            self.bg_image = None
+            print("Background image not found. Using default background.")
+
+        # Load seat icons
+        try:
+            self.seat_available = Image.open("seat_available.jpg").resize((20, 20), Image.Resampling.LANCZOS)
+            self.seat_available = ImageTk.PhotoImage(self.seat_available)
+            self.seat_booked = Image.open("seat_booked.jpg").resize((20, 20), Image.Resampling.LANCZOS)
+            self.seat_booked = ImageTk.PhotoImage(self.seat_booked)
+        except FileNotFoundError:
+            # Create simple colored rectangles as fallback
+            self.seat_available = tk.PhotoImage(width=20, height=20)
+            self.seat_available.put("#1ABC9C", to=(0, 0, 20, 20))
+            self.seat_booked = tk.PhotoImage(width=20, height=20)
+            self.seat_booked.put("#E74C3C", to=(0, 0, 20, 20))
+
+        # Main container for screens - using Frame instead of Canvas
+        self.container = tk.Frame(self.root, bg=COLORS["main"])
+        self.container.pack(fill="both", expand=True)
+
+        # Initialize movies and showtimes
+        self.initialize_movies_and_showtimes()
+
+        # Show the login screen initially
+        self.show_login_screen()
+
+    def initialize_database(self):
+        """Initialize the SQLite database and create tables."""
+        self.conn = sqlite3.connect("movie_booking.db")
+        self.cursor = self.conn.cursor()
+
+        # Create tables if they don't exist
+        self.cursor.execute("""
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT UNIQUE NOT NULL,
+                password TEXT NOT NULL
+            )
+        """)
+
+        self.cursor.execute("""
+            CREATE TABLE IF NOT EXISTS movies (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                duration INTEGER NOT NULL,
+                genre TEXT NOT NULL
+            )
+        """)
+
+        self.cursor.execute("""
+            CREATE TABLE IF NOT EXISTS showtimes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                movie_id INTEGER NOT NULL,
+                time TEXT NOT NULL,
+                price REAL NOT NULL,
+                FOREIGN KEY (movie_id) REFERENCES movies(id)
+            )
+        """)
+
+        self.cursor.execute("""
+            CREATE TABLE IF NOT EXISTS bookings (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                showtime_id INTEGER NOT NULL,
+                seat_row INTEGER NOT NULL,
+                seat_col INTEGER NOT NULL,
+                payment_method TEXT NOT NULL,
+                receipt_number TEXT NOT NULL,
+                FOREIGN KEY (user_id) REFERENCES users(id),
+                FOREIGN KEY (showtime_id) REFERENCES showtimes(id)
+            )
+        """)
+
+        self.conn.commit()
+
+    def initialize_movies_and_showtimes(self):
+        """Initialize movies and showtimes."""
+        self.movies = [
+            Movie("Inception", 148, "Sci-Fi"),
+            Movie("Titanic", 195, "Romance"),
+            Movie("Avengers: Endgame", 181, "Action"),
+            Movie("Hera Pheri", 169, "Comedy"),
+            Movie("Vivah", 149, "Romantic"),
+            Movie("3 idiots", 170, "Comedy-Drama"),
+            Movie("DDLJ", 148, "Drama"),
+            Movie("Salaar", 195, "Thriller"),
+            Movie("Chhaava", 155, "Adventure"),
+            Movie("Hisaab Barabar", 111, "Drama"),
+            Movie("Marco", 145, "Adventure"),
+            Movie("Maharaj", 131, "Drama"),
+            Movie("Pushpa: The Rule 2", 195, "Action"),
+            Movie("Venom: The Last Dance", 109, "Action"),
+            Movie("Kalki 2898 AD", 181, "Sci-Fi"),
+            Movie("Inception", 148, "Sci-Fi"),
+            Movie("Titanic", 195, "Romance"),
+            Movie("Avengers: Endgame", 181, "Action"),
+            Movie("Hera Pheri", 169, "Comedy"),
+            Movie("Vivah", 149, "Romantic"),
+            Movie("3 idiots", 170, "Comedy-Drama"),
+            Movie("DDLJ", 148, "Drama"),
+            Movie("Salaar", 195, "Thriller"),
+            Movie("Chhaava", 155, "Adventure"),
+            Movie("Hisaab Barabar", 111, "Drama"),
+            Movie("Marco", 145, "Adventure"),
+            Movie("Maharaj", 131, "Drama"),
+            Movie("Pushpa: The Rule 2", 195, "Action"),
+            Movie("Venom: The Last Dance", 109, "Action"),
+            Movie("Kalki 2898 AD", 181, "Sci-Fi"),
+            Movie("Inception", 148, "Sci-Fi"),
+            Movie("Titanic", 195, "Romance"),
+            Movie("Avengers: Endgame", 181, "Action"),
+            Movie("Hera Pheri", 169, "Comedy"),
+            Movie("Vivah", 149, "Romantic"),
+            Movie("3 idiots", 170, "Comedy-Drama"),
+            Movie("DDLJ", 148, "Drama"),
+            Movie("Salaar", 195, "Thriller"),
+            Movie("Chhaava", 155, "Adventure"),
+            Movie("Hisaab Barabar", 111, "Drama"),
+            Movie("Marco", 145, "Adventure"),
+            Movie("Maharaj", 131, "Drama"),
+            Movie("Pushpa: The Rule 2", 195, "Action"),
+            Movie("Venom: The Last Dance", 109, "Action"),
+            Movie("Kalki 2898 AD", 181, "Sci-Fi"),
+            Movie("Inception", 148, "Sci-Fi"),
+            Movie("Titanic", 195, "Romance"),
+            Movie("Avengers: Endgame", 181, "Action"),
+            Movie("Hera Pheri", 169, "Comedy"),
+            Movie("Vivah", 149, "Romantic"),
+            Movie("3 idiots", 170, "Comedy-Drama"),
+            Movie("DDLJ", 148, "Drama"),
+            Movie("Salaar", 195, "Thriller"),
+            Movie("Chhaava", 155, "Adventure"),
+            Movie("Hisaab Barabar", 111, "Drama"),
+            Movie("Marco", 145, "Adventure"),
+            Movie("Maharaj", 131, "Drama"),
+            Movie("Pushpa: The Rule 2", 195, "Action"),
+            Movie("Venom: The Last Dance", 109, "Action"),
+            Movie("Kalki 2898 AD", 181, "Sci-Fi")
+        ]
+
+        self.showtimes = [
+            Showtime(self.movies[0], "3:00 PM", 250),
+            Showtime(self.movies[1], "5:00 PM", 200),
+            Showtime(self.movies[2], "8:00 PM", 300),
+            Showtime(self.movies[3], "11:00 PM", 200),
+            Showtime(self.movies[4], "10:00 AM", 150),
+            Showtime(self.movies[5], "7:00 AM", 250),
+            Showtime(self.movies[6], "1:00 PM", 250),
+            Showtime(self.movies[7], "4:00 PM", 200),
+            Showtime(self.movies[8], "7:00 AM", 300),
+            Showtime(self.movies[9], "2:00 PM", 200),
+            Showtime(self.movies[10], "5:00 PM", 150),
+            Showtime(self.movies[11], "1:00 AM", 250),
+            Showtime(self.movies[12], "2:00 PM", 200),
+            Showtime(self.movies[13], "5:00 PM", 250),
+            Showtime(self.movies[14], "1:00 AM", 350),
+            Showtime(self.movies[0], "3:00 PM", 250),
+            Showtime(self.movies[1], "5:00 PM", 200),
+            Showtime(self.movies[2], "8:00 PM", 300),
+            Showtime(self.movies[3], "11:00 PM", 200),
+            Showtime(self.movies[4], "10:00 AM", 150),
+            Showtime(self.movies[5], "7:00 AM", 250),
+            Showtime(self.movies[6], "1:00 PM", 250),
+            Showtime(self.movies[7], "4:00 PM", 200),
+            Showtime(self.movies[8], "7:00 AM", 300),
+            Showtime(self.movies[9], "2:00 PM", 200),
+            Showtime(self.movies[10], "5:00 PM", 150),
+            Showtime(self.movies[11], "1:00 AM", 250),
+            Showtime(self.movies[12], "2:00 PM", 200),
+            Showtime(self.movies[13], "5:00 PM", 250),
+            Showtime(self.movies[14], "1:00 AM", 350),
+            Showtime(self.movies[0], "3:00 PM", 250),
+            Showtime(self.movies[1], "5:00 PM", 200),
+            Showtime(self.movies[2], "8:00 PM", 300),
+            Showtime(self.movies[3], "11:00 PM", 200),
+            Showtime(self.movies[4], "10:00 AM", 150),
+            Showtime(self.movies[5], "7:00 AM", 250),
+            Showtime(self.movies[6], "1:00 PM", 250),
+            Showtime(self.movies[7], "4:00 PM", 200),
+            Showtime(self.movies[8], "7:00 AM", 300),
+            Showtime(self.movies[9], "2:00 PM", 200),
+            Showtime(self.movies[10], "5:00 PM", 150),
+            Showtime(self.movies[11], "1:00 AM", 250),
+            Showtime(self.movies[12], "2:00 PM", 200),
+            Showtime(self.movies[13], "5:00 PM", 250),
+            Showtime(self.movies[14], "1:00 AM", 350),
+            Showtime(self.movies[0], "3:00 PM", 250),
+            Showtime(self.movies[1], "5:00 PM", 200),
+            Showtime(self.movies[2], "8:00 PM", 300),
+            Showtime(self.movies[3], "11:00 PM", 200),
+            Showtime(self.movies[4], "10:00 AM", 150),
+            Showtime(self.movies[5], "7:00 AM", 250),
+            Showtime(self.movies[6], "1:00 PM", 250),
+            Showtime(self.movies[7], "4:00 PM", 200),
+            Showtime(self.movies[8], "7:00 AM", 300),
+            Showtime(self.movies[9], "2:00 PM", 200),
+            Showtime(self.movies[10], "5:00 PM", 150),
+            Showtime(self.movies[11], "1:00 AM", 250),
+            Showtime(self.movies[12], "2:00 PM", 200),
+            Showtime(self.movies[13], "5:00 PM", 250),
+            Showtime(self.movies[14], "1:00 AM", 350)
+        ]
+
+        # Insert movies and showtimes into the database
+        for movie in self.movies:
+            self.cursor.execute("INSERT OR IGNORE INTO movies (title, duration, genre) VALUES (?, ?, ?)",
+                                (movie.title, movie.duration, movie.genre))
+
+        for i, showtime in enumerate(self.showtimes):
+            self.cursor.execute("INSERT OR IGNORE INTO showtimes (movie_id, time, price) VALUES (?, ?, ?)",
+                                (i + 1, showtime.time, showtime.price))
+
+        self.conn.commit()
+
+    def show_login_screen(self):
+        """Display the login screen."""
+        self.clear_container()
+
+        # Create a main frame for centering with background
+        main_frame = tk.Frame(self.container, bg=COLORS["main"])
+        main_frame.pack(expand=True, fill="both")
+
+        # Add background image if available
+        if self.bg_image:
+            bg_label = tk.Label(main_frame, image=self.bg_image, bg=COLORS["main"])
+            bg_label.place(x=0, y=0, relwidth=1, relheight=1)
+
+        # Create content frame with semi-transparent background
+        content_frame = tk.Frame(main_frame, bg=COLORS["main"], relief="raised", bd=2)
+        content_frame.place(relx=0.5, rely=0.5, anchor="center")
+
+        # Title
+        title_label = tk.Label(content_frame, text="WELCOME", font=("Arial", 46, "bold"),
+                               bg=COLORS["main"], fg=COLORS["fg"])
+        title_label.pack(pady=30, padx=50)
+
+        # Login form frame
+        form_frame = tk.Frame(content_frame, bg=COLORS["main"])
+        form_frame.pack(pady=20, padx=50)
+
+        # Username field
+        tk.Label(form_frame, text="Username", font=("Arial", 14), bg=COLORS["main"],
+                 fg=COLORS["fg"]).pack(pady=5)
+        self.username_entry = tk.Entry(form_frame, font=("Arial", 14), width=20)
+        self.username_entry.pack(pady=5)
+
+        # Password field
+        tk.Label(form_frame, text="Password", font=("Arial", 14), bg=COLORS["main"],
+                 fg=COLORS["fg"]).pack(pady=5)
+        self.password_entry = tk.Entry(form_frame, font=("Arial", 14), show="*", width=20)
+        self.password_entry.pack(pady=5)
+
+        # Login button
+        login_button = tk.Button(form_frame, text="LOGIN", bg=COLORS["login"], fg=COLORS["fg"],
+                                 font=("Arial", 14), command=self.login, width=20, height=2)
+        login_button.pack(pady=20)
+
+        # Forgot Password and Register links
+        forgot_password = tk.Button(form_frame, text="Forgot Password?", bg=COLORS["main"], fg=COLORS["fg"],
+                                    font=("Arial", 12), command=self.forgot_password, borderwidth=0)
+        forgot_password.pack(pady=5)
+
+        register = tk.Button(form_frame, text="No account yet?", bg=COLORS["main"], fg=COLORS["fg"],
+                             font=("Arial", 12), command=self.register, borderwidth=0)
+        register.pack(pady=5)
+
+    def login(self):
+        """Handle user login."""
+        username = self.username_entry.get()
+        password = self.password_entry.get()
+
+        self.cursor.execute("SELECT id FROM users WHERE username = ? AND password = ?", (username, password))
+        user = self.cursor.fetchone()
+
+        if user:
+            self.current_user = user[0]  # Store user ID
+            messagebox.showinfo("Success", "Login successful!")
+            self.show_main_menu()
+        else:
+            messagebox.showerror("Error", "Invalid username or password")
+
+    def forgot_password(self):
+        """Handle forgot password."""
+        username = simpledialog.askstring("Forgot Password", "Enter your username:")
+        self.cursor.execute("SELECT password FROM users WHERE username = ?", (username,))
+        result = self.cursor.fetchone()
+
+        if result:
+            messagebox.showinfo("Password", f"Your password is: {result[0]}")
+        else:
+            messagebox.showerror("Error", "Username not found")
+
+    def register(self):
+        """Handle user registration."""
+        username = simpledialog.askstring("Register", "Choose a username:")
+        if not username:  # User cancelled
+            return
+
+        password = simpledialog.askstring("Register", "Choose a password:", show='*')
+        if not password:  # User cancelled
+            return
+
+        try:
+            self.cursor.execute("INSERT INTO users (username, password) VALUES (?, ?)", (username, password))
+            self.conn.commit()
+            messagebox.showinfo("Success", "Registration successful! Please login.")
+        except sqlite3.IntegrityError:
+            messagebox.showerror("Error", "Username already exists")
+
+    def show_main_menu(self):
+        """Display the main menu."""
+        self.clear_container()
+
+        # Create a main frame for centering
+        main_frame = tk.Frame(self.container, bg=COLORS["main"])
+        main_frame.pack(expand=True, fill="both")
+
+        # Add background image if available
+        if self.bg_image:
+            bg_label = tk.Label(main_frame, image=self.bg_image, bg=COLORS["main"])
+            bg_label.place(x=0, y=0, relwidth=1, relheight=1)
+
+        # Create content frame with semi-transparent background
+        content_frame = tk.Frame(main_frame, bg=COLORS["main"], relief="raised", bd=2)
+        content_frame.place(relx=0.5, rely=0.5, anchor="center")
+
+        # Title
+        title_label = tk.Label(content_frame, text="Movie Booking System", font=("Arial", 46, "bold"),
+                               bg=COLORS["main"], fg=COLORS["fg"])
+        title_label.pack(pady=30, padx=50)
+
+        # Menu buttons frame
+        menu_frame = tk.Frame(content_frame, bg=COLORS["main"])
+        menu_frame.pack(pady=20, padx=50)
+
+        options = [
+            ("Display Movies", self.display_movies),
+            ("Book Ticket", self.book_ticket),
+            ("Verify Receipt", self.verify_receipt),
+            ("Booking History", self.view_history),
+            ("Logout", self.logout)
+        ]
+
+        # Create buttons
+        for text, command in options:
+            button = tk.Button(menu_frame, text=text, bg=COLORS["button"], fg=COLORS["fg"],
+                               font=("Arial", 14), command=command, width=20, height=2)
+            button.pack(pady=10)
+
+    def logout(self):
+        """Handle user logout."""
+        self.current_user = None
+        messagebox.showinfo("Success", "Logged out successfully!")
+        self.show_login_screen()
+
+    def display_movies(self):
+        """Display available movies with a working scrollbar."""
+        self.clear_container()
+
+        # Create main frame
+        main_frame = tk.Frame(self.container, bg=COLORS["main"])
+        main_frame.pack(fill="both", expand=True)
+
+        # Title
+        title_label = tk.Label(main_frame, text="Available Movies", font=("Arial", 24, "bold"),
+                               bg=COLORS["main"], fg=COLORS["fg"])
+        title_label.pack(pady=20)
+
+        # Create scrollable frame for movies
+        canvas = tk.Canvas(main_frame, bg=COLORS["movie"], highlightthickness=0)
+        scrollbar = tk.Scrollbar(main_frame, orient="vertical", command=canvas.yview)
+        scrollable_frame = tk.Frame(canvas, bg=COLORS["movie"])
+
+        scrollable_frame.bind(
+            "<Configure>",
+            lambda e: canvas.configure(scrollregion=canvas.bbox("all"))
+        )
+
+        canvas.create_window((0, 0), window=scrollable_frame, anchor="nw")
+        canvas.configure(yscrollcommand=scrollbar.set)
+
+        # Pack scrollbar and canvas
+        canvas.pack(side="left", fill="both", expand=True, padx=20, pady=20)
+        scrollbar.pack(side="right", fill="y", pady=20)
+
+        # Add movie information
+        for movie in self.movies:
+            movie_frame = tk.Frame(scrollable_frame, bg=COLORS["movie"], relief="raised", bd=2)
+            movie_frame.pack(fill="x", padx=20, pady=10)
+
+            tk.Label(movie_frame, text=f"{movie.title}", bg=COLORS["movie"],
+                     fg=COLORS["fg"], font=("Arial", 18, "bold")).pack(anchor="w", padx=15, pady=5)
+            tk.Label(movie_frame, text=f"Genre: {movie.genre} | Duration: {movie.duration} mins",
+                     bg=COLORS["movie"], fg=COLORS["fg"], font=("Arial", 12)).pack(anchor="w", padx=15, pady=5)
+
+        # Enable mouse wheel scrolling
+        def _on_mousewheel(event):
+            canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+
+        canvas.bind_all("<MouseWheel>", _on_mousewheel)
+
+        self.add_back_button(main_frame, self.show_main_menu)
+
+    def book_ticket(self):
+        """Display the movie selection screen for booking in full screen."""
+        self.clear_container()
+
+        # Create main frame that fills the screen
+        main_frame = tk.Frame(self.container, bg=COLORS["main"])
+        main_frame.pack(fill="both", expand=True)
+
+        # Title
+        title_label = tk.Label(main_frame, text="Select a Movie", font=("Arial", 24, "bold"),
+                               bg=COLORS["main"], fg=COLORS["fg"])
+        title_label.pack(pady=20)
+
+        # Create scrollable frame for movie selection
+        canvas = tk.Canvas(main_frame, bg=COLORS["main"], highlightthickness=0)
+        scrollbar = tk.Scrollbar(main_frame, orient="vertical", command=canvas.yview)
+        scrollable_frame = tk.Frame(canvas, bg=COLORS["main"])
+
+        scrollable_frame.bind(
+            "<Configure>",
+            lambda e: canvas.configure(scrollregion=canvas.bbox("all"))
+        )
+
+        canvas.create_window((0, 0), window=scrollable_frame, anchor="nw")
+        canvas.configure(yscrollcommand=scrollbar.set)
+
+        # Pack canvas and scrollbar to fill the available space
+        canvas.pack(side="left", fill="both", expand=True, padx=20, pady=20)
+        scrollbar.pack(side="right", fill="y", pady=20)
+
+        # Add movie buttons
+        for i, movie in enumerate(self.movies):
+            button = tk.Button(scrollable_frame, text=movie.title, bg=COLORS["button"], fg=COLORS["fg"],
+                               font=("Arial", 12), command=lambda m=i: self.select_showtime(m),
+                               width=30, height=2)
+            button.pack(pady=5, padx=20)
+
+        # Enable mouse wheel scrolling
+        def _on_mousewheel(event):
+            canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+
+        canvas.bind_all("<MouseWheel>", _on_mousewheel)
+
+        self.add_back_button(main_frame, self.show_main_menu)
+
+    def select_showtime(self, movie_index):
+        """Display showtimes for the selected movie."""
+        self.clear_container()
+
+        # Create main frame
+        main_frame = tk.Frame(self.container, bg=COLORS["main"])
+        main_frame.pack(fill="both", expand=True)
+
+        # Title
+        title_label = tk.Label(main_frame, text=f"Showtimes for {self.movies[movie_index].title}",
+                               font=("Arial", 24, "bold"), bg=COLORS["main"], fg=COLORS["fg"])
+        title_label.pack(pady=20)
+
+        # Buttons frame
+        buttons_frame = tk.Frame(main_frame, bg=COLORS["main"])
+        buttons_frame.pack(expand=True)
+
+        for i, showtime in enumerate(self.showtimes):
+            if showtime.movie == self.movies[movie_index]:
+                button = tk.Button(buttons_frame, text=f"{showtime.time} - ₹{showtime.price}",
+                                   bg=COLORS["button"], fg=COLORS["fg"], font=("Arial", 12),
+                                   command=lambda s=i: self.select_seat(s, movie_index),
+                                   width=25, height=2)
+                button.pack(pady=5)
+
+        self.add_back_button(main_frame, self.book_ticket)
+
+    def select_seat(self, showtime_index, movie_index):
+        """Display the seating arrangement for the selected showtime."""
+        self.clear_container()
+
+        # Create main frame
+        main_frame = tk.Frame(self.container, bg=COLORS["main"])
+        main_frame.pack(fill="both", expand=True)
+
+        # Title
+        title_label = tk.Label(main_frame, text="Select a Seat", font=("Arial", 24, "bold"),
+                               bg=COLORS["main"], fg=COLORS["fg"])
+        title_label.pack(pady=20)
+
+        # Seat grid frame
+        seat_frame = tk.Frame(main_frame, bg=COLORS["seat"])
+        seat_frame.pack(expand=True)
+
+        for i in range(ROWS):
+            for j in range(COLS):
+                btn = tk.Button(seat_frame, image=self.seat_booked if self.showtimes[showtime_index].seats[i][j]
+                else self.seat_available,
+                                command=lambda r=i, c=j: self.choose_payment_method(showtime_index, r, c))
+                btn.grid(row=i, column=j, padx=2, pady=2)
+
+        self.add_back_button(main_frame, lambda: self.select_showtime(movie_index))
+
+    def choose_payment_method(self, showtime_index, row, col):
+        """Prompt the user to choose a payment method."""
+        payment_method = simpledialog.askstring("Payment", "Choose Payment Method (Debit Card, Credit Card, UPI):")
+        if payment_method and payment_method.lower() in ["debit card", "credit card", "upi"]:
+            self.process_payment(showtime_index, row, col, payment_method)
+        else:
+            messagebox.showerror("Error", "Invalid Payment Method!")
+
+    def process_payment(self, showtime_index, row, col, payment_method):
+        """Process the payment and book the seat."""
+        if self.showtimes[showtime_index].seats[row][col]:
+            messagebox.showerror("Error", "Seat is already reserved.")
+            return
+
+        user_name = simpledialog.askstring("Payment", "Enter your name:")
+        if not user_name:
+            messagebox.showerror("Error", "Name is required to proceed.")
+            return
+
+        # Simulate payment gateway
+        card_number = simpledialog.askstring("Payment", "Enter your card number:")
+        expiry_date = simpledialog.askstring("Payment", "Enter expiry date (MM/YY):")
+        cvv = simpledialog.askstring("Payment", "Enter CVV:")
+
+        if not card_number or not expiry_date or not cvv:
+            messagebox.showerror("Error", "Payment details are incomplete.")
+            return
+
+        # Simulate payment processing
+        messagebox.showinfo("Processing", "Processing payment...")
+        receipt_number = random.randint(100000, 999999)
+
+        # Save booking to the database
+        self.cursor.execute("""
+            INSERT INTO bookings (user_id, showtime_id, seat_row, seat_col, payment_method, receipt_number)
+            VALUES (?, ?, ?, ?, ?, ?)
+        """, (self.current_user, showtime_index + 1, row + 1, col + 1, payment_method, receipt_number))
+        self.conn.commit()
+
+        # Mark seat as booked
+        self.showtimes[showtime_index].seats[row][col] = True
+
+        receipt_details = (
+            f"Receipt No: {receipt_number}\n"
+            f"Movie: {self.showtimes[showtime_index].movie.title}\n"
+            f"Showtime: {self.showtimes[showtime_index].time}\n"
+            f"Seat: Row {row + 1}, Col {col + 1}\n"
+            f"Name: {user_name}\n"
+            f"Payment Method: {payment_method}\n"
+            f"Amount Paid: ₹{self.showtimes[showtime_index].price}"
+        )
+
+        messagebox.showinfo("Success", f"Payment successful using {payment_method}!\n\n{receipt_details}")
+        self.show_main_menu()
+
+    def verify_receipt(self):
+        """Verify a booking receipt."""
+        receipt_no = simpledialog.askinteger("Verify Receipt", "Enter your receipt number:")
+        if receipt_no:
+            self.cursor.execute("SELECT * FROM bookings WHERE receipt_number = ?", (receipt_no,))
+            valid = self.cursor.fetchone()
+
+            if valid:
+                messagebox.showinfo("Receipt Status", "Valid Receipt")
+            else:
+                messagebox.showinfo("Receipt Status", "Invalid Receipt")
+
+        self.show_main_menu()
+
+    def view_history(self):
+        """Display booking history with a working scrollbar."""
+        self.clear_container()
+
+        # Create main frame
+        main_frame = tk.Frame(self.container, bg=COLORS["main"])
+        main_frame.pack(fill="both", expand=True)
+
+        # Title
+        title_label = tk.Label(main_frame, text="Booking History", font=("Arial", 24, "bold"),
+                               bg=COLORS["main"], fg=COLORS["fg"])
+        title_label.pack(pady=20)
+
+        # Fetch booking history from the database
+        self.cursor.execute("""
+            SELECT b.receipt_number, b.payment_method, m.title, s.time, b.seat_row, b.seat_col, s.price
+            FROM bookings b
+            JOIN showtimes s ON b.showtime_id = s.id
+            JOIN movies m ON s.movie_id = m.id
+            WHERE b.user_id = ?
+        """, (self.current_user,))
+        history = self.cursor.fetchall()
+
+        if not history:
+            no_history_label = tk.Label(main_frame, text="No booking history found.", bg=COLORS["main"],
+                                        fg=COLORS["fg"], font=("Arial", 14))
+            no_history_label.pack(expand=True)
+        else:
+            # Create canvas with scrollbar
+            canvas = tk.Canvas(main_frame, bg=COLORS["history"], highlightthickness=0)
+            scrollbar = tk.Scrollbar(main_frame, orient="vertical", command=canvas.yview)
+            scrollable_frame = tk.Frame(canvas, bg=COLORS["history"])
+
+            scrollable_frame.bind(
+                "<Configure>",
+                lambda e: canvas.configure(scrollregion=canvas.bbox("all"))
+            )
+
+            canvas.create_window((0, 0), window=scrollable_frame, anchor="nw")
+            canvas.configure(yscrollcommand=scrollbar.set)
+
+            # Pack scrollbar and canvas
+            canvas.pack(side="left", fill="both", expand=True, padx=20, pady=20)
+            scrollbar.pack(side="right", fill="y", pady=20)
+
+            # Add booking history
+            for receipt, method, movie, showtime, row, col, price in history:
+                history_frame = tk.Frame(scrollable_frame, bg=COLORS["history"], relief="raised", bd=2)
+                history_frame.pack(fill="x", padx=20, pady=10)
+
+                tk.Label(history_frame, text=f"Receipt: {receipt}", bg=COLORS["history"],
+                         fg=COLORS["fg"], font=("Arial", 16, "bold")).pack(anchor="w", padx=15, pady=5)
+                tk.Label(history_frame, text=f"Movie: {movie} | Showtime: {showtime}", bg=COLORS["history"],
+                         fg=COLORS["fg"], font=("Arial", 12)).pack(anchor="w", padx=15, pady=2)
+                tk.Label(history_frame, text=f"Seat: Row {row}, Col {col} | Payment: {method} | Price: ₹{price}",
+                         bg=COLORS["history"], fg=COLORS["fg"], font=("Arial", 12)).pack(anchor="w", padx=15, pady=5)
+
+            # Enable mouse wheel scrolling
+            def _on_mousewheel(event):
+                canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+
+            canvas.bind_all("<MouseWheel>", _on_mousewheel)
+
+        self.add_back_button(main_frame, self.show_main_menu)
+
+    def clear_container(self):
+        """Clear the container to switch screens."""
+        for widget in self.container.winfo_children():
+            widget.destroy()
+
+    def add_back_button(self, parent, command):
+        """Add a back button to the current screen."""
+        button = tk.Button(parent, text="Back", bg=COLORS["button"], fg=COLORS["fg"],
+                           font=("Arial", 14), command=command, width=20, height=2)
+        button.pack(side="bottom", pady=20)
+
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    system = BookingSystem(root)
+    root.mainloop()
